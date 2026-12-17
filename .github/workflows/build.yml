@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: windows, os: windows-latest }
+          - { name: macos-arm, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-intel, os: macos-latest, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup update stable
+          rustup default stable
+          ${{ matrix.target && format('rustup target add {0}', matrix.target) || 'true' }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake nasm pkg-config libasound2-dev libdbus-1-dev
+
+      - name: macOS packages
+        if: runner.os == 'macOS'
+        run: brew install cmake nasm
+
+      - name: Test
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked ${{ matrix.target && format('--target {0}', matrix.target) }}
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          case "${{ runner.os }}" in
+            Linux)
+              mkdir dist/harbor
+              cp target/release/harbor app/assets/harbor.png packaging/linux/* dist/harbor/
+              tar -C dist -czf dist/harbor-${{ matrix.name }}.tar.gz harbor
+              rm -r dist/harbor ;;
+            Windows)
+              cp target/release/harbor.exe dist/ ;;
+            macOS)
+              packaging/macos/bundle.sh "$PWD/target/${{ matrix.target }}/release/harbor"
+              ditto -c -k --keepParent dist/Harbor.app dist/harbor-${{ matrix.name }}.zip
+              rm -r dist/Harbor.app ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-${{ matrix.name }}
+          path: dist/*

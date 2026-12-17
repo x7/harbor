@@ -1,0 +1,25 @@
+[package]
+name = "harbor-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+ironrdp-cfg = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-client = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903", features = ["rustls", "sound", "clipboard", "rdpdr", "smartcard", "gateway"] }
+ironrdp-cliprdr = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-cliprdr-native = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-connector = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-input = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-pdu = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-rdpdr = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-rdpdr-native = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-session = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+ironrdp-tls = { git = "https://github.com/Devolutions/IronRDP", rev = "de26389acd5b3f77cd969f37cf6039af8f0a8903" }
+log = "0.4"
+tokio = { version = "1", features = ["rt", "net", "time", "macros", "sync"] }
+
+[dev-dependencies]
+env_logger = "0.11"
+image = { version = "0.25", default-features = false, features = ["png"] }

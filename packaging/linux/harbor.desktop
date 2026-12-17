@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harbor
+Comment=Remote desktop connections
+Exec=harbor %F
+Icon=harbor
+Terminal=false
+Categories=Network;RemoteAccess;
+MimeType=application/x-rdp;
+StartupWMClass=harbor
