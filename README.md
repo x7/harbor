@@ -35,7 +35,15 @@ A remote desktop manager for people who look after a lot of servers. It does the
 
 ## Install
 
-There are no packaged releases yet, so Harbor is built from source. You need a current stable Rust, CMake and NASM. On Debian or Ubuntu:
+Download the [latest build](https://github.com/x7/harbor/releases/latest):
+
+- **Windows:** `harbor-windows.exe`, no installer needed.
+- **Linux (x86-64):** unpack `harbor-linux.tar.gz` and run `harbor`, or `install.sh` to add it to your app menu.
+- **macOS:** `harbor-macos-arm.zip` for Apple silicon, `harbor-macos-intel.zip` for Intel. The app isn't notarized, so macOS will ask you to allow it in Privacy & Security the first time.
+
+### From source
+
+You need a current stable Rust, CMake and NASM. On Debian or Ubuntu:
 
 ```sh
 sudo apt install cmake nasm pkg-config libasound2-dev libdbus-1-dev

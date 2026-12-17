@@ -58,7 +58,7 @@ jobs:
               tar -C dist -czf dist/harbor-${{ matrix.name }}.tar.gz harbor
               rm -r dist/harbor ;;
             Windows)
-              cp target/release/harbor.exe dist/ ;;
+              cp target/release/harbor.exe dist/harbor-windows.exe ;;
             macOS)
               packaging/macos/bundle.sh "$PWD/target/${{ matrix.target }}/release/harbor"
               ditto -c -k --keepParent dist/Harbor.app dist/harbor-${{ matrix.name }}.zip
@@ -69,3 +69,24 @@ jobs:
         with:
           name: harbor-${{ matrix.name }}
           path: dist/*
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --notes "Built from $GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
