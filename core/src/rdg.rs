@@ -312,7 +312,10 @@ fn read_rdp(raw: &str, title: &str) -> Result<(Node, Report)> {
     }
 
     let (host, port) = split_address(&address);
-    let port = get("server port").parse().unwrap_or(port);
+    let port = match port {
+        RDP_PORT => get("server port").parse().unwrap_or(port),
+        _ => port,
+    };
     let mut node = Node::server(title, &host, port);
     let username = get("username");
     if !username.is_empty() {
@@ -404,5 +407,10 @@ mod tests {
         let (node, _) = read_rdp("full address:s:box.example:3391\r\nusername:s:CORP\\me\r\ngatewayhostname:s:gw\r\ngatewayusagemethod:i:2\r\n", "box").unwrap();
         assert_eq!(node.as_server().unwrap().address(), "box.example:3391");
         assert_eq!(node.settings.gateway.unwrap().mode, GatewayMode::WhenNeeded);
+
+        let (saved, _) = read_rdp("full address:s:box.example:3391\r\nserver port:i:3389\r\n", "box").unwrap();
+        assert_eq!(saved.as_server().unwrap().address(), "box.example:3391");
+        let (bare, _) = read_rdp("full address:s:box.example\r\nserver port:i:3392\r\n", "box").unwrap();
+        assert_eq!(bare.as_server().unwrap().address(), "box.example:3392");
     }
 }
