@@ -299,6 +299,7 @@ impl App {
             return;
         };
         let was_full = self.tabs[idx].fullscreen && !self.tabs[idx].undocked;
+        let spot = self.tabs[..idx].iter().filter(|t| !t.undocked).count();
         self.tabs.remove(idx);
         if was_full {
             self.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
@@ -310,7 +311,7 @@ impl App {
 
         self.router.aim(None);
         let docked: Vec<TabId> = self.tabs.iter().filter(|t| !t.undocked).map(|t| t.id).collect();
-        self.active = docked.get(idx.min(docked.len().saturating_sub(1))).copied();
+        self.active = docked.get(spot.min(docked.len().saturating_sub(1))).copied();
     }
 
     fn cycle(&mut self, step: isize) {
