@@ -19,6 +19,7 @@ pub struct Report {
 struct Reader<'a> {
     vault: &'a Vault,
     profiles: HashMap<String, Logon>,
+    port: Option<u16>,
     report: Report,
 }
 
@@ -79,6 +80,10 @@ fn unprotect(text: &str) -> Option<String> {
 #[cfg(not(windows))]
 fn unprotect(_: &str) -> Option<String> {
     None
+}
+
+fn port(node: Xml) -> Option<u16> {
+    own(node, "connectionSettings").and_then(|n| text(n, "port").parse().ok())
 }
 
 fn size(text: &str) -> Option<(u16, u16)> {
@@ -157,7 +162,8 @@ impl Reader<'_> {
         }
 
         let (host, inline_port) = split_address(&host);
-        let port = own(node, "connectionSettings").and_then(|n| text(n, "port").parse().ok()).unwrap_or(inline_port);
+        let inherited = self.port.filter(|_| inline_port == RDP_PORT);
+        let port = port(node).or(inherited).unwrap_or(inline_port);
         let mut out = Node::server(if title.is_empty() { &host } else { &title }, &host, port);
         out.notes = field(node, "comment");
         out.settings = self.settings(node);
@@ -172,6 +178,8 @@ impl Reader<'_> {
         let mut out = Node::group(if name.is_empty() { fallback } else { &name }, Vec::new());
         out.notes = field(node, "comment");
         out.settings = self.settings(node);
+        let outer = self.port;
+        self.port = port(node).or(outer);
         let mut children = Vec::new();
         for el in node.children().filter(Xml::is_element) {
             match el.tag_name().name() {
@@ -181,6 +189,7 @@ impl Reader<'_> {
             }
         }
 
+        self.port = outer;
         if let Some(group) = out.as_group_mut() {
             group.children = children;
         }
@@ -295,7 +304,7 @@ fn read_rdg(raw: &str, title: &str, vault: &Vault) -> Result<(Node, Report)> {
     }
 
     let file = child(root, "file").ok_or_else(|| anyhow!("The file has no server list in it"))?;
-    let mut reader = Reader { vault, profiles: HashMap::new(), report: Report::default() };
+    let mut reader = Reader { vault, profiles: HashMap::new(), port: None, report: Report::default() };
     reader.read_profiles(root);
     let node = reader.group(file, title);
     reader.report.groups -= 1;
@@ -356,6 +365,7 @@ mod tests {
 <properties><expanded>True</expanded><name>Work</name></properties>
 <logonCredentials inherit="None"><profileName scope="File">ops</profileName></logonCredentials>
 <group><properties><expanded>False</expanded><name>Web</name></properties>
+<connectionSettings inherit="None"><connectToConsole>False</connectToConsole><port>3391</port></connectionSettings>
 <displaySettings inherit="None"><thumbnailScale>2</thumbnailScale><smartSizeDockedWindows>True</smartSizeDockedWindows></displaySettings>
 <server><properties><displayName>web one</displayName><name>10.0.0.1</name><comment>main &amp; only</comment></properties>
 <connectionSettings inherit="None"><connectToConsole>True</connectToConsole><port>3390</port></connectionSettings>
@@ -385,6 +395,7 @@ mod tests {
         assert_eq!(servers[0].label(), "web one");
         assert_eq!(servers[0].notes, "main & only");
         assert_eq!(servers[0].as_server().unwrap().port, 3390);
+        assert_eq!(servers[1].as_server().unwrap().port, 3391);
         let first = lib.profile(servers[0].id);
         assert_eq!((first.logon.username.as_str(), first.logon.domain.as_str()), ("opsuser", "CORP"));
         assert!(first.connection.console);
