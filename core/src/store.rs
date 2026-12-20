@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
 
 use crate::model::Library;
 
@@ -147,9 +147,9 @@ impl Store {
     }
 
     fn free_name(&self) -> PathBuf {
-        let mut at = Local::now();
+        let mut at = Utc::now();
         loop {
-            let path = self.home.join("backups").join(format!("servers-{}.json", at.format(STAMP)));
+            let path = self.home.join("backups").join(format!("servers-{}Z.json", at.format(STAMP)));
             if !path.exists() {
                 return path;
             }
@@ -199,6 +199,12 @@ impl Store {
 
 fn taken_at(path: &Path) -> Option<DateTime<Local>> {
     let stamp = path.file_name()?.to_str()?.strip_prefix("servers-")?.strip_suffix(".json")?;
+    if let Some(utc) = stamp.strip_suffix('Z') {
+        let naive = NaiveDateTime::parse_from_str(utc, STAMP).ok()?;
+
+        return Some(Utc.from_utc_datetime(&naive).with_timezone(&Local));
+    }
+
     let naive = NaiveDateTime::parse_from_str(stamp, STAMP).ok()?;
 
     Local.from_local_datetime(&naive).earliest()
@@ -300,6 +306,27 @@ mod tests {
         filled(&home, KEEP_RECENT + 12);
         let (store, ..) = Store::open(&home).unwrap();
         assert!((KEEP_RECENT..=KEEP_RECENT + 1).contains(&store.files().len()));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn backups_sort_by_when_they_were_taken() {
+        let home = scratch("order");
+        let (mut store, mut lib, _) = Store::open(&home).unwrap();
+        lib.add(None, Node::server("s", "host", 3389));
+        store.save(&lib).unwrap();
+        let (newest, made) = store.files().remove(0);
+        assert!(newest.to_string_lossy().ends_with("Z.json"));
+        assert!((Local::now() - made).num_seconds().abs() < 60);
+        let old = NaiveDateTime::parse_from_str("20260101-120000000", STAMP).unwrap();
+        let old = format!("servers-{}.json", old.format(STAMP));
+        let later = "servers-20261101-061000000Z.json".to_string();
+        let earlier = "servers-20261101-053000000Z.json".to_string();
+        for name in [&old, &earlier, &later] {
+            fs::write(home.join("backups").join(name), b"{}").unwrap();
+        }
+        let names: Vec<_> = store.files().into_iter().map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names[1..], [later, earlier, old]);
         fs::remove_dir_all(home).unwrap();
     }
 
