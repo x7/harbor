@@ -20,6 +20,7 @@ struct Reader<'a> {
     vault: &'a Vault,
     profiles: HashMap<String, Logon>,
     port: Option<u16>,
+    display: Display,
     report: Report,
 }
 
@@ -145,7 +146,7 @@ impl Reader<'_> {
             logon: own(node, "logonCredentials").map(|n| self.logon(n)),
             gateway: own(node, "gatewaySettings").map(|n| self.gateway(n)),
             connection: own(node, "connectionSettings").map(connection),
-            display: display(node),
+            display: display(node, &self.display),
             local: own(node, "localResources").map(local),
             security: own(node, "securitySettings").map(security),
         }
@@ -178,8 +179,12 @@ impl Reader<'_> {
         let mut out = Node::group(if name.is_empty() { fallback } else { &name }, Vec::new());
         out.notes = field(node, "comment");
         out.settings = self.settings(node);
-        let outer = self.port;
-        self.port = port(node).or(outer);
+        let outer = (self.port, self.display.clone());
+        self.port = port(node).or(outer.0);
+        if let Some(display) = &out.settings.display {
+            self.display = display.clone();
+        }
+
         let mut children = Vec::new();
         for el in node.children().filter(Xml::is_element) {
             match el.tag_name().name() {
@@ -189,7 +194,7 @@ impl Reader<'_> {
             }
         }
 
-        self.port = outer;
+        (self.port, self.display) = outer;
         if let Some(group) = out.as_group_mut() {
             group.children = children;
         }
@@ -221,14 +226,14 @@ fn connection(node: Xml) -> Connection {
     }
 }
 
-fn display(node: Xml) -> Option<Display> {
+fn display(node: Xml, inherited: &Display) -> Option<Display> {
     let desktop = own(node, "remoteDesktop");
     let view = own(node, "displaySettings");
     if desktop.is_none() && view.is_none() {
         return None;
     }
 
-    let mut out = Display::default();
+    let mut out = inherited.clone();
     if let Some(el) = desktop {
         (out.width, out.height) = size(&text(el, "size")).unwrap_or((out.width, out.height));
         out.color_depth = text(el, "colorDepth").parse().ok().filter(|d| [15, 16, 24, 32].contains(d)).unwrap_or(out.color_depth);
@@ -304,7 +309,7 @@ fn read_rdg(raw: &str, title: &str, vault: &Vault) -> Result<(Node, Report)> {
     }
 
     let file = child(root, "file").ok_or_else(|| anyhow!("The file has no server list in it"))?;
-    let mut reader = Reader { vault, profiles: HashMap::new(), port: None, report: Report::default() };
+    let mut reader = Reader { vault, profiles: HashMap::new(), port: None, display: Display::default(), report: Report::default() };
     reader.read_profiles(root);
     let node = reader.group(file, title);
     reader.report.groups -= 1;
@@ -370,7 +375,7 @@ mod tests {
 <server><properties><displayName>web one</displayName><name>10.0.0.1</name><comment>main &amp; only</comment></properties>
 <connectionSettings inherit="None"><connectToConsole>True</connectToConsole><port>3390</port></connectionSettings>
 <logonCredentials inherit="FromParent" /></server>
-<server><properties><name>db.local</name></properties><logonCredentials inherit="None"><profileName scope="Local">Custom</profileName><userName>sa</userName><password storeAsClearText="True">hunter2</password><domain>.</domain></logonCredentials></server>
+<server><properties><name>db.local</name></properties><logonCredentials inherit="None"><profileName scope="Local">Custom</profileName><userName>sa</userName><password storeAsClearText="True">hunter2</password><domain>.</domain></logonCredentials><remoteDesktop inherit="None"><size>1280 x 1024</size></remoteDesktop></server>
 <server><properties><connectionType>VirtualMachineConsoleConnect</connectionType><name>hyperv</name></properties></server>
 </group></file></RDCMan>"#;
 
@@ -402,6 +407,7 @@ mod tests {
         assert_eq!((first.display.docked, first.display.undocked), (ResizeMode::Scale, ResizeMode::Match));
         let second = lib.profile(servers[1].id);
         assert_eq!(vault.open_secret(second.logon.password.as_ref().unwrap()).unwrap(), "hunter2");
+        assert_eq!((second.display.width, second.display.height, second.display.docked), (1280, 1024, ResizeMode::Scale));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
