@@ -485,6 +485,11 @@ impl Library {
         take(&mut self.nodes, id)
     }
 
+    pub fn bring_back(&mut self, earlier: Library) {
+        let next_id = self.next_id.max(earlier.next_id);
+        *self = Library { next_id, ..earlier };
+    }
+
     pub fn can_move(&self, id: NodeId, parent: Option<NodeId>) -> bool {
         parent.is_none_or(|p| !self.path(p).contains(&id))
     }
@@ -620,6 +625,18 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), 2);
         assert_ne!(copy, outer);
+    }
+
+    #[test]
+    fn going_back_never_reuses_ids() {
+        let (mut lib, ..) = sample();
+        let earlier = lib.clone();
+        let later = lib.add(None, Node::server("later", "10.0.0.9", 3389));
+        lib.bring_back(earlier.clone());
+        assert_eq!(lib.nodes, earlier.nodes);
+        assert!(lib.get(later).is_none());
+        let fresh = lib.add(None, Node::server("fresh", "10.0.0.5", 3389));
+        assert!(fresh > later);
     }
 
     #[test]

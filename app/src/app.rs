@@ -596,7 +596,7 @@ impl App {
         let before = self.lib.clone();
         match self.store.read_backup(backup) {
             Ok(lib) => {
-                self.lib = lib;
+                self.lib.bring_back(lib);
                 self.save();
                 self.select(None);
                 self.dialog = None;
@@ -749,7 +749,7 @@ impl App {
             }
             Cmd::Undo => {
                 if let Some(lib) = self.toast.take().and_then(|t| t.undo) {
-                    self.lib = *lib;
+                    self.lib.bring_back(*lib);
                     self.save();
                 }
             }
