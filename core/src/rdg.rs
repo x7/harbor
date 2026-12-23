@@ -174,12 +174,12 @@ impl Reader<'_> {
     }
 
     fn group(&mut self, node: Xml, fallback: &str) -> Node {
+        let outer = (self.port, self.display.clone(), self.profiles.clone());
         self.read_profiles(node);
         let name = field(node, "name");
         let mut out = Node::group(if name.is_empty() { fallback } else { &name }, Vec::new());
         out.notes = field(node, "comment");
         out.settings = self.settings(node);
-        let outer = (self.port, self.display.clone());
         self.port = port(node).or(outer.0);
         if let Some(display) = &out.settings.display {
             self.display = display.clone();
@@ -194,7 +194,7 @@ impl Reader<'_> {
             }
         }
 
-        (self.port, self.display) = outer;
+        (self.port, self.display, self.profiles) = outer;
         if let Some(group) = out.as_group_mut() {
             group.children = children;
         }
@@ -408,6 +408,35 @@ mod tests {
         let second = lib.profile(servers[1].id);
         assert_eq!(vault.open_secret(second.logon.password.as_ref().unwrap()).unwrap(), "hunter2");
         assert_eq!((second.display.width, second.display.height, second.display.docked), (1280, 1024, ResizeMode::Scale));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn group_profiles_stay_inside_their_group() {
+        let (dir, vault) = vault();
+        let profile = |user: &str| format!("<credentialsProfiles><credentialsProfile inherit=\"None\"><profileName scope=\"Local\">ops</profileName><userName>{user}</userName><password storeAsClearText=\"True\">{user}-pw</password><domain>CORP</domain></credentialsProfile></credentialsProfiles>");
+        let uses = r#"<logonCredentials inherit="None"><profileName scope="File">ops</profileName></logonCredentials>"#;
+        let server = |name: &str| format!("<server><properties><name>{name}</name></properties>{uses}</server>");
+        let file = format!(
+            "<RDCMan><file>{}<properties><name>Work</name></properties><group><properties><name>Lab</name></properties>{}{}</group><group><properties><name>Prod</name></properties>{}</group>{}</file></RDCMan>",
+            profile("fileuser"),
+            profile("labuser"),
+            server("lab1"),
+            server("prod1"),
+            server("loose1"),
+        );
+        let (node, _) = read_rdg(&file, "x", &vault).unwrap();
+        let mut lib = Library::default();
+        lib.add(None, node);
+        let signs_in = |name: &str| {
+            let server = lib.servers().into_iter().find(|n| n.label() == name).unwrap();
+            let logon = lib.profile(server.id).logon;
+
+            (logon.username, vault.open_secret(logon.password.as_ref().unwrap()).unwrap())
+        };
+        assert_eq!(signs_in("lab1"), ("labuser".into(), "labuser-pw".into()));
+        assert_eq!(signs_in("prod1"), ("fileuser".into(), "fileuser-pw".into()));
+        assert_eq!(signs_in("loose1"), ("fileuser".into(), "fileuser-pw".into()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
