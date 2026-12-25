@@ -838,7 +838,7 @@ impl App {
             true => self.active,
             false => self.tabs.iter().find(|t| t.undocked && self.ctx.viewport_for(viewport(t.id), |v| v.input.focused)).map(|t| t.id),
         };
-        match self.router.take_shortcut() {
+        match self.router.take_shortcut().filter(|_| self.dialog.is_none()) {
             Some(Shortcut::FullScreen) => {
                 if let Some(id) = focused {
                     self.fullscreen(id);

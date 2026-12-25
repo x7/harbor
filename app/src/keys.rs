@@ -122,26 +122,33 @@ impl Router {
         let PhysicalKey::Code(key) = event.physical_key else {
             return false;
         };
-        let Some(session) = self.0.borrow().session.clone() else {
-            return false;
-        };
-        let down = event.state == ElementState::Pressed;
+
+        self.press(key, event.state == ElementState::Pressed)
+    }
+
+    fn press(&self, key: KeyCode, down: bool) -> bool {
         if !down && self.0.borrow().swallowed == Some(key) {
             self.0.borrow_mut().swallowed = None;
 
             return false;
         }
 
+        let session = self.0.borrow().session.clone();
         let shortcut = self.shortcut(key).filter(|_| down);
         if shortcut.is_some() {
             let mut route = self.0.borrow_mut();
             route.shortcut = shortcut;
             route.swallowed = Some(key);
-            session.borrow_mut().release_all();
+            if let Some(session) = session {
+                session.borrow_mut().release_all();
+            }
 
             return false;
         }
 
+        let Some(session) = session else {
+            return false;
+        };
         if let Some(code) = keymap::scancode(self.translate(key)) {
             session.borrow_mut().key(code, down);
         }
@@ -311,5 +318,32 @@ impl ApplicationHandler<UserEvent> for Shell<'_> {
 
     fn memory_warning(&mut self, el: &ActiveEventLoop) {
         self.inner.memory_warning(el);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_work_without_a_session() {
+        let router = Router::default();
+        router.0.borrow_mut().mods = ModifiersState::CONTROL | ModifiersState::ALT;
+        let table = [
+            (KeyCode::ArrowRight, Shortcut::NextTab),
+            (KeyCode::ArrowLeft, Shortcut::PreviousTab),
+            (KeyCode::Enter, Shortcut::FullScreen),
+            (KeyCode::Home, Shortcut::Release),
+        ];
+        for (key, shortcut) in table {
+            assert!(!router.press(key, true));
+            assert_eq!(router.take_shortcut(), Some(shortcut));
+            assert!(!router.press(key, false));
+            assert_eq!(router.0.borrow().swallowed, None);
+        }
+
+        router.0.borrow_mut().mods = ModifiersState::empty();
+        assert!(!router.press(KeyCode::ArrowRight, true));
+        assert_eq!(router.take_shortcut(), None);
     }
 }
