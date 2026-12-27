@@ -140,6 +140,14 @@ impl Tab {
         }
     }
 
+    pub fn set_profile(&mut self, profile: Profile) {
+        if profile.logon != self.profile.logon {
+            self.creds = None;
+        }
+
+        self.profile = profile;
+    }
+
     pub fn status(&self) -> Status {
         if self.login.is_some() {
             return Status::Waiting;
@@ -420,5 +428,26 @@ impl Tab {
         ctx.request_repaint_after(THUMB_EVERY);
 
         Some(texture)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_login_lasts_until_the_saved_one_changes() {
+        let mut tab = Tab::new(1, None, "box", "box", RDP_PORT, Profile::default());
+        tab.creds = Some(Credentials { username: "typed".into(), ..Default::default() });
+
+        let mut profile = tab.profile.clone();
+        profile.display.wallpaper = !profile.display.wallpaper;
+        tab.set_profile(profile.clone());
+        assert!(tab.creds.is_some());
+
+        profile.logon.username = "saved".into();
+        tab.set_profile(profile);
+        assert!(tab.creds.is_none());
+        assert_eq!(tab.profile.logon.username, "saved");
     }
 }

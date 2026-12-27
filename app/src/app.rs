@@ -260,7 +260,8 @@ impl App {
         };
         let tab = &mut self.tabs[idx];
         if let Some((title, host, port, profile)) = fresh {
-            (tab.title, tab.host, tab.port, tab.profile) = (title, host, port, profile);
+            (tab.title, tab.host, tab.port) = (title, host, port);
+            tab.set_profile(profile);
         }
 
         tab.tries = 0;
@@ -364,6 +365,7 @@ impl App {
     }
 
     fn sign_in(&mut self, id: TabId) {
+        self.refresh_profiles();
         let Some(tab) = self.tab(id) else {
             return;
         };
@@ -548,7 +550,7 @@ impl App {
             let Some(id) = tab.node.filter(|id| self.lib.get(*id).is_some()) else {
                 continue;
             };
-            tab.profile = self.lib.profile(id);
+            tab.set_profile(self.lib.profile(id));
             tab.title = self.lib.get(id).map(|n| n.label().to_string()).unwrap_or_default();
         }
     }
