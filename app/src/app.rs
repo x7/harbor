@@ -269,12 +269,13 @@ impl App {
     }
 
     fn connect(&mut self, node: NodeId, show: bool) {
+        self.refresh_profiles();
         let known = self.tab_of(node);
         let Some(id) = known.or_else(|| self.open(node)) else {
             return;
         };
-        let idle = self.tab(id).is_some_and(|t| t.status().over());
-        if idle {
+        let startable = self.tab(id).is_some_and(|t| t.startable());
+        if startable {
             self.start(id);
         }
 
@@ -547,11 +548,14 @@ impl App {
 
     fn refresh_profiles(&mut self) {
         for tab in &mut self.tabs {
-            let Some(id) = tab.node.filter(|id| self.lib.get(*id).is_some()) else {
+            let Some(node) = tab.node.and_then(|id| self.lib.get(id)) else {
                 continue;
             };
-            tab.set_profile(self.lib.profile(id));
-            tab.title = self.lib.get(id).map(|n| n.label().to_string()).unwrap_or_default();
+            tab.set_profile(self.lib.profile(node.id));
+            tab.title = node.label().to_string();
+            if let Some(server) = node.as_server() {
+                tab.set_address(&server.host, server.port());
+            }
         }
     }
 

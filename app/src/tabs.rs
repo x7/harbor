@@ -71,6 +71,7 @@ pub struct Tab {
     pub wanted: Option<(Screen, Instant)>,
     pub bar_until: Option<Instant>,
     pub retry_at: Option<Instant>,
+    pub outdated: bool,
     pub tries: u32,
     pub worked: bool,
     pub typing: bool,
@@ -130,6 +131,7 @@ impl Tab {
             wanted: None,
             bar_until: None,
             retry_at: None,
+            outdated: false,
             tries: 0,
             worked: false,
             typing: false,
@@ -141,11 +143,31 @@ impl Tab {
     }
 
     pub fn set_profile(&mut self, profile: Profile) {
+        let way_in = |p: &Profile| (p.logon.clone(), p.gateway.clone(), p.security.clone());
+        self.outdated |= way_in(&profile) != way_in(&self.profile);
         if profile.logon != self.profile.logon {
             self.creds = None;
         }
 
         self.profile = profile;
+    }
+
+    pub fn set_address(&mut self, host: &str, port: u16) {
+        if self.host == host && self.port == port {
+            return;
+        }
+
+        self.outdated = true;
+        let live = self.session.as_ref().is_some_and(|s| !matches!(s.borrow().phase(), Phase::Ended(_)));
+        if !live {
+            (self.host, self.port) = (host.to_string(), port);
+        }
+    }
+
+    pub fn startable(&self) -> bool {
+        let status = self.status();
+
+        status.over() || (self.outdated && status != Status::Connected)
     }
 
     pub fn status(&self) -> Status {
@@ -242,6 +264,7 @@ impl Tab {
         self.login = None;
         self.problem = None;
         self.retry_at = None;
+        self.outdated = false;
         let (creds, trouble) = self.resolve(vault);
         let incomplete = creds.username.is_empty() || creds.password.is_empty();
         if self.profile.security.nla && incomplete {
@@ -449,5 +472,28 @@ mod tests {
         tab.set_profile(profile);
         assert!(tab.creds.is_none());
         assert_eq!(tab.profile.logon.username, "saved");
+    }
+
+    #[test]
+    fn an_edited_server_can_be_started_while_its_tab_waits() {
+        let mut tab = Tab::new(1, None, "box", "box", RDP_PORT, Profile::default());
+        tab.login = Some(LoginForm::default());
+        let mut profile = tab.profile.clone();
+        profile.display.wallpaper = !profile.display.wallpaper;
+        tab.set_profile(profile.clone());
+        tab.set_address("box", RDP_PORT);
+        assert!(!tab.startable());
+
+        profile.logon.username = "saved".into();
+        tab.set_profile(profile);
+        assert!(tab.startable());
+
+        let mut tab = Tab::new(1, None, "box", "box", RDP_PORT, Profile::default());
+        tab.retry_at = Some(Instant::now());
+        assert!(!tab.startable());
+
+        tab.set_address("moved", 3390);
+        assert!(tab.startable());
+        assert_eq!((tab.host.as_str(), tab.port), ("moved", 3390));
     }
 }
