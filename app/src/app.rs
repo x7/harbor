@@ -86,10 +86,15 @@ enum Dialog {
     Quit,
 }
 
+struct Undo {
+    before: Library,
+    after: Library,
+}
+
 struct Toast {
     message: String,
     bad: bool,
-    undo: Option<Box<Library>>,
+    undo: Option<Box<Undo>>,
     until: Instant,
 }
 
@@ -222,6 +227,11 @@ impl App {
 
     fn say(&mut self, message: impl Into<String>) {
         self.toast = Some(Toast { message: message.into(), bad: false, undo: None, until: Instant::now() + TOAST_TIME });
+    }
+
+    fn say_undoable(&mut self, message: String, before: Library) {
+        self.say(message);
+        self.toast.as_mut().expect("just set").undo = Some(Box::new(Undo { before, after: self.lib.clone() }));
     }
 
     fn complain(&mut self, message: impl Into<String>) {
@@ -451,8 +461,7 @@ impl App {
         if self.lib != before {
             self.save();
             self.active = None;
-            self.say(describe(&total));
-            self.toast.as_mut().expect("just set").undo = Some(Box::new(before));
+            self.say_undoable(describe(&total), before);
         }
 
         if !failed.is_empty() {
@@ -577,8 +586,7 @@ impl App {
             true => format!("Deleted {} and {}", node.label(), plural(gone.len(), "server")),
             false => format!("Deleted {}", node.label()),
         };
-        self.say(what);
-        self.toast.as_mut().expect("just set").undo = Some(Box::new(before));
+        self.say_undoable(what, before);
     }
 
     fn edit_library(&mut self, change: impl FnOnce(&mut Library)) {
@@ -606,8 +614,7 @@ impl App {
                 self.save();
                 self.select(None);
                 self.dialog = None;
-                self.say(format!("Restored the list from {}", backup.taken.format("%-d %b, %H:%M")));
-                self.toast.as_mut().expect("just set").undo = Some(Box::new(before));
+                self.say_undoable(format!("Restored the list from {}", backup.taken.format("%-d %b, %H:%M")), before);
             }
             Err(e) => self.complain(format!("That backup can't be read: {e:#}")),
         }
@@ -754,8 +761,8 @@ impl App {
                 }
             }
             Cmd::Undo => {
-                if let Some(lib) = self.toast.take().and_then(|t| t.undo) {
-                    self.lib.bring_back(*lib);
+                if let Some(undo) = self.toast.take().and_then(|t| t.undo) {
+                    self.lib.undo(undo.before, &undo.after);
                     self.save();
                 }
             }

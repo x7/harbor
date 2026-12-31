@@ -199,6 +199,14 @@ fn replace<T: Clone>(slot: &mut T, with: &Option<T>) {
     }
 }
 
+macro_rules! carry {
+    ($to:expr, $was:expr, $now:expr, $($field:ident),+) => {{
+        $(if $was.$field != $now.$field {
+            $to.$field = $now.$field.clone();
+        })+
+    }};
+}
+
 impl Profile {
     pub fn apply(&mut self, over: &Overrides) {
         replace(&mut self.logon, &over.logon);
@@ -346,6 +354,16 @@ impl Node {
         }
     }
 
+    fn carry(&mut self, was: &Node, now: &Node) {
+        carry!(self, was, now, name, notes);
+        carry!(self.settings, was.settings, now.settings, logon, gateway, connection, display, local, security);
+        match (&mut self.kind, &was.kind, &now.kind) {
+            (Kind::Server(to), Kind::Server(was), Kind::Server(now)) => carry!(to, was, now, host, port, favorite, last_connected),
+            (Kind::Group(to), Kind::Group(was), Kind::Group(now)) => carry!(to, was, now, expanded),
+            _ => {}
+        }
+    }
+
     fn renumber(&mut self, next: &mut NodeId) {
         self.id = *next;
         *next += 1;
@@ -490,6 +508,63 @@ impl Library {
         *self = Library { next_id, ..earlier };
     }
 
+    /// Takes back the change that led from `before` to `after` and keeps everything done since.
+    pub fn undo(&mut self, before: Library, after: &Library) {
+        let now = self.clone();
+        self.bring_back(before);
+        carry!(self.defaults, after.defaults, now.defaults, logon, gateway, connection, display, local, security);
+        let mut all = Vec::new();
+        for node in &now.nodes {
+            walk(node, &mut all);
+        }
+
+        for node in &all {
+            let Some(was) = after.get(node.id) else {
+                let mut fresh = (*node).clone();
+                if let Some(group) = fresh.as_group_mut() {
+                    group.children.clear();
+                }
+
+                let home = now.path(node.id).into_iter().rev().skip(1).find(|id| self.get(*id).is_some());
+                self.children_mut(home).push(fresh);
+                continue;
+            };
+            let Some(kept) = self.get_mut(node.id) else {
+                continue;
+            };
+            kept.carry(was, node);
+            let parent = now.parent(node.id);
+            if parent != after.parent(node.id) && parent.is_none_or(|id| self.get(id).is_some()) {
+                self.move_to(node.id, parent, None);
+            }
+        }
+
+        self.follow_order(None, &now, after);
+        for group in all.iter().filter(|n| n.is_group()) {
+            self.follow_order(Some(group.id), &now, after);
+        }
+    }
+
+    fn follow_order(&mut self, parent: Option<NodeId>, now: &Library, after: &Library) {
+        let order: Vec<NodeId> = now.children(parent).iter().map(|n| n.id).collect();
+        let stayed: Vec<NodeId> = after.children(parent).iter().map(|n| n.id).filter(|id| order.contains(id)).collect();
+        let gone = parent.is_some_and(|id| self.get(id).is_none());
+        if gone || order.starts_with(&stayed) {
+            return;
+        }
+
+        let list = self.children_mut(parent);
+        let mut spot = None;
+        let mut spots: Vec<(Option<usize>, Node)> = Vec::new();
+        for node in list.drain(..) {
+            spot = order.iter().position(|id| *id == node.id).or(spot);
+            spots.push((spot, node));
+        }
+
+        spots.sort_by_key(|(spot, _)| *spot);
+        list.extend(spots.into_iter().map(|(_, node)| node));
+    }
+
     pub fn can_move(&self, id: NodeId, parent: Option<NodeId>) -> bool {
         parent.is_none_or(|p| !self.path(p).contains(&id))
     }
@@ -557,6 +632,13 @@ impl Library {
         }
 
         copy
+    }
+}
+
+fn walk<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
+    out.push(node);
+    for child in node.children() {
+        walk(child, out);
     }
 }
 
@@ -637,6 +719,32 @@ mod tests {
         assert!(lib.get(later).is_none());
         let fresh = lib.add(None, Node::server("fresh", "10.0.0.5", 3389));
         assert!(fresh > later);
+    }
+
+    #[test]
+    fn undo_keeps_what_was_done_since() {
+        let (mut lib, outer, inner, web) = sample();
+        let db = lib.add(None, Node::server("db", "10.0.0.2", 3389));
+        let before = lib.clone();
+        lib.remove(db);
+        let after = lib.clone();
+        let fresh = lib.add(Some(inner), Node::server("fresh", "10.0.0.5", 3389));
+        lib.get_mut(web).unwrap().as_server_mut().unwrap().host = "10.0.0.7".into();
+        lib.defaults.logon.username = "joe".into();
+        lib.move_to(inner, None, Some(outer));
+        lib.undo(before.clone(), &after);
+        assert_eq!(lib.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), [inner, outer, db]);
+        assert_eq!(lib.children(Some(inner)).iter().map(|n| n.id).collect::<Vec<_>>(), [web, fresh]);
+        assert_eq!(lib.get(web).unwrap().as_server().unwrap().host, "10.0.0.7");
+        assert_eq!(lib.defaults.logon.username, "joe");
+
+        let (before, mut lib) = (before.clone(), before);
+        let lab = lib.add(None, Node::group("Lab", vec![Node::server("lab1", "10.0.1.1", 3389)]));
+        let after = lib.clone();
+        let fresh = lib.add(Some(lab), Node::server("fresh", "10.0.0.5", 3389));
+        lib.move_to(db, Some(lab), None);
+        lib.undo(before, &after);
+        assert_eq!(lib.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), [outer, db, fresh]);
     }
 
     #[test]
